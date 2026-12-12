@@ -1,69 +1,56 @@
-# Household food insecurity in Senegal: FIES (Rasch model) and FCS
+# Déterminants de l'Indice de Développement Humain : une analyse économétrique sur 177 pays
 
-[Français](README.fr.md) | **English**
+Projet d'économétrie du modèle linéaire (R), 2e année Analyste Statisticien, ENSAE Pierre Ndiaye de Dakar, juillet 2026.
+Auteur : **Ahamed MAMADOU ABDOUL-KARIM**. Encadrement : M. Bouye BA.
 
-Statistical software project (Stata), 2nd year of the Statistical Analyst programme, ENSAE Pierre Ndiaye, Dakar, June 2026.
-Author: **Ahamed MAMADOU ABDOUL-KARIM**. Supervisor: Mr Alioune CISSE.
+## Question
 
-## Goal
+Quels facteurs socio-économiques et démographiques expliquent les écarts d'IDH entre pays, et avec quelle force ?
 
-Measure household food insecurity in Senegal with two tools that look at different things, then compare them:
+L'espérance de vie, la scolarisation et le revenu servent à **calculer** l'IDH : les utiliser comme variables explicatives serait tautologique. Ils sont donc volontairement exclus du modèle.
 
-- **FIES** (FAO): what households experienced (worrying about food, skipping meals, going a whole day without eating…);
-- **FCS** (Food Consumption Score, WFP): what households actually ate over 7 days.
+## Données
 
-Data: Harmonised Survey on Household Living Conditions (**EHCVM 2021-2022**, ANSD), about 7,100 households, survey-weighted analysis.
+`code/BASE_IDH_2023.xlsx` : 177 pays, année 2023, sources World Development Indicators (Banque mondiale) et PNUD.
+Variables candidates : accès à l'électricité, fécondité, natalité, mortalité infantile, population rurale, valeur ajoutée agricole par travailleur (log), PIB par habitant (log).
 
-## Method
+## Démarche
 
-**1. Rasch model coded by hand.** For each raw score $s$ (from 1 to 7), the severity level $\theta$ is estimated by maximum likelihood, with a **Newton-Raphson algorithm written directly in Stata** (no package), using the FAO reference item severities $b_j$.
+1. Statistiques descriptives et matrice de corrélation.
+2. Modèle complet par MCO, diagnostic de multicolinéarité (VIF), sélection **stepwise (AIC)**.
+3. Validation du modèle retenu :
+   - spécification : RESET de Ramsey, linktest, Harvey-Collier ;
+   - hétéroscédasticité : Breusch-Pagan, White, Glejser, puis **erreurs-types robustes HC1** ;
+   - normalité : Shapiro-Wilk, Jarque-Bera, Kolmogorov-Smirnov, Anderson-Darling ;
+   - stabilité : CUSUM et **tests de Chow** selon le niveau de développement (4 groupes, puis 2 groupes avec interactions sur variables centrées) ;
+   - observations influentes : levier, distance de Cook, résidus studentisés.
+4. **Prédiction hors échantillon** sur trois pays absents de la base (Venezuela, Somalie, Corée du Nord).
 
-Probability that a household answers "yes" to item $j$:
+## Principaux résultats
 
-$$P_j(\theta) = \frac{e^{\theta - b_j}}{1 + e^{\theta - b_j}}$$
+- Modèle final à 5 variables, toutes significatives avec le signe attendu : **R² ajusté = 0,957**.
+- Le PIB par habitant est le déterminant le plus fort ; la mortalité infantile est le principal facteur négatif.
+- Le test de Chow rejette la stabilité des coefficients (F = 8,27) ; le modèle avec interactions montre que l'écart vient surtout d'une **différence de niveau** entre groupes de pays (+0,056 point d'IDH), pas de pentes différentes.
+- Venezuela : IDH prédit 0,719 contre 0,709 publié par le PNUD (écart de 0,010) sans que le pays ait servi à l'estimation.
 
-Log-likelihood for a household with raw score $s$:
-
-$$\ell(\theta) = \sum_{j=1}^{8} \Big[ x_j \, (\theta - b_j) - \ln\big(1 + e^{\theta - b_j}\big) \Big]$$
-
-First and second derivatives:
-
-$$\ell'(\theta) = s - \sum_{j=1}^{8} P_j(\theta) \qquad\qquad \ell''(\theta) = -\sum_{j=1}^{8} P_j(\theta)\,\big[1 - P_j(\theta)\big]$$
-
-Newton-Raphson update, repeated until $\left|\theta^{(k+1)} - \theta^{(k)}\right| < 10^{-4}$:
-
-$$\theta^{(k+1)} = \theta^{(k)} - \frac{\ell'\big(\theta^{(k)}\big)}{\ell''\big(\theta^{(k)}\big)}$$
-
-| Raw score $s$ | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|
-| Estimated $\hat{\theta}$ | −2.275 | −1.337 | −0.648 | −0.027 | 0.603 | 1.321 | 2.312 |
-
-**2. Food Consumption Score.** For each household $i$, $f_g$ is the number of days (0 to 7) on which food group $g$ was eaten:
-
-$$\text{FCS}_i = 2 f_{\text{staples}} + 3 f_{\text{pulses}} + 4 f_{\text{dairy}} + 4 f_{\text{meat, fish}} + f_{\text{vegetables}} + f_{\text{fruit}} + 0.5 f_{\text{sugar}} + 0.5 f_{\text{oil}}$$
-
-Thresholds: poor if $\text{FCS} < 21$, borderline if $21 \le \text{FCS} \le 35$, acceptable if $\text{FCS} > 35$.
-
-**3. Survey-weighted analysis** (`svy`) by sex, area of residence, marital status and education of the household head, and by region, then a cross-tabulation of FIES × FCS.
-
-## Main results
-
-- **29.7%** of households face moderate or severe food insecurity, very close to the official ANSD figure (29.9%).
-- Rural areas are much more affected (mean FIES score 3.00 against 1.99 in towns); Tambacounda and Kolda are the most exposed regions.
-- The two tools do not respond to the same factors: the FIES depends strongly on the household head's education, the FCS on their sex.
-- 88.9% of households in severe food insecurity according to the FIES still have an "acceptable" FCS: the two indicators complement each other.
-
-## Repository contents
+## Contenu du dépôt
 
 ```
-code/fies_rasch_sca.do      full Stata program (FIES, Rasch, FCS, weighted analysis)
-rapport/                    final report (PDF, in French)
+code/traitement_IDH.R               analyse complète, sauvegarde du modèle final (.rds)
+code/rapport_IDH.Rmd                rapport R Markdown reproductible (Word / HTML / PDF)
+code/prediction_IDH.R               fonctions de prédiction (un pays ou un fichier) et métriques RMSE, MAE, MAPE
+code/prediction_hors_echantillon.R  prédictions pour les 3 pays hors échantillon
+code/BASE_IDH_2023.xlsx             données
+rapport/                            rapport final (PDF)
 ```
 
-## Data
+## Reproduire
 
-The EHCVM files are **not** included: they are distributed by ANSD and the World Bank under terms of use. They can be requested from the World Bank Microdata Library (EHCVM 2021-2022, Senegal). Then change the `cd` line at the top of the program.
+Ouvrir R dans le dossier `code/`, puis :
 
-## Tools
-
-Stata (`svy`, `recode`, `collapse`, `merge`, `forvalues` loops).
+```r
+install.packages(c("readxl","dplyr","tidyr","purrr","ggplot2","car","lmtest","nortest",
+                   "tseries","strucchange","sandwich","broom","knitr","corrplot","flextable","officer"))
+source("traitement_IDH.R")          # crée modele_IDH_final.rds
+rmarkdown::render("rapport_IDH.Rmd")
+```

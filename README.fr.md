@@ -1,69 +1,78 @@
-# Insécurité alimentaire des ménages au Sénégal : FIES (modèle de Rasch) et SCA
+# Déterminants de l'Indice de Développement Humain : une analyse économétrique sur 177 pays
 
 **Français** | [English](README.md)
 
-Projet de logiciel statistique (Stata), 2e année Analyste Statisticien, ENSAE Pierre Ndiaye de Dakar, juin 2026.
-Auteur : **Ahamed MAMADOU ABDOUL-KARIM**. Encadrement : M. Alioune CISSE.
+Projet d'économétrie du modèle linéaire (R), 2e année Analyste Statisticien, ENSAE Pierre Ndiaye de Dakar, juillet 2026.
+Auteur : **Ahamed MAMADOU ABDOUL-KARIM**. Encadrement : M. Bouye BA.
 
-## Objectif
+## Question
 
-Mesurer l'insécurité alimentaire des ménages sénégalais avec deux outils qui ne regardent pas la même chose, puis les comparer :
+Quels facteurs socio-économiques et démographiques expliquent les écarts d'IDH entre pays, et avec quelle force ?
 
-- **FIES** (FAO) : ce que les ménages ont vécu (inquiétude, repas sautés, journée sans manger…) ;
-- **SCA** (PAM) : ce que les ménages ont réellement consommé sur 7 jours.
+L'espérance de vie, la scolarisation et le revenu servent à **calculer** l'IDH : les utiliser comme variables explicatives serait tautologique. Ils sont donc volontairement exclus du modèle.
 
-Données : Enquête Harmonisée sur les Conditions de Vie des Ménages (**EHCVM 2021-2022**, ANSD), environ 7 100 ménages, analyses pondérées.
+## Données
 
-## Méthode
+`code/BASE_IDH_2023.xlsx` : 177 pays, année 2023, sources World Development Indicators (Banque mondiale) et PNUD.
 
-**1. Modèle de Rasch codé à la main.** Pour chaque score brut $s$ (de 1 à 7), le niveau de sévérité $\theta$ est estimé par maximum de vraisemblance, avec un algorithme de **Newton-Raphson écrit directement en Stata** (sans package), à partir des paramètres de sévérité $b_j$ de référence de la FAO.
+## Modèle retenu
 
-Probabilité qu'un ménage réponde « oui » à l'item $j$ :
+Après sélection stepwise (AIC) à partir de 7 variables candidates :
 
-$$P_j(\theta) = \frac{e^{\theta - b_j}}{1 + e^{\theta - b_j}}$$
+$$\text{IDH}_i = \beta_0 + \beta_1\,\text{Elec}_i + \beta_2\,\text{TN}_i + \beta_3\,\text{TMI}_i + \beta_4 \ln(\text{VA}^{\text{agri}}_i) + \beta_5 \ln(\text{PIB}_i) + \varepsilon_i$$
 
-Log-vraisemblance pour un ménage de score $s$ :
+avec $\text{Elec}$ l'accès à l'électricité (%), $\text{TN}$ le taux de natalité (‰), $\text{TMI}$ la mortalité infantile (‰), $\text{VA}^{\text{agri}}$ la valeur ajoutée agricole par travailleur et $\text{PIB}$ le PIB par habitant.
 
-$$\ell(\theta) = \sum_{j=1}^{8} \Big[ x_j \, (\theta - b_j) - \ln\big(1 + e^{\theta - b_j}\big) \Big]$$
+| Variable | Coefficient | Erreur-type robuste (HC1) | Signif. |
+|---|---|---|---|
+| Constante | 0,1358 | 0,0448 | ** |
+| Accès à l'électricité | 0,0005 | 0,0002 | ** |
+| Taux de natalité | −0,0016 | 0,0006 | * |
+| Mortalité infantile | −0,0023 | 0,0004 | *** |
+| ln(VA agricole / travailleur) | 0,0038 | 0,0011 | ** |
+| ln(PIB / habitant) | 0,0623 | 0,0030 | *** |
 
-Dérivées première et seconde :
+$n = 177$, $R^2_{\text{ajusté}} = 0{,}957$.
 
-$$\ell'(\theta) = s - \sum_{j=1}^{8} P_j(\theta) \qquad\qquad \ell''(\theta) = -\sum_{j=1}^{8} P_j(\theta)\,\big[1 - P_j(\theta)\big]$$
+## Validation du modèle
 
-Mise à jour de Newton-Raphson, répétée jusqu'à $\left|\theta^{(k+1)} - \theta^{(k)}\right| < 10^{-4}$ :
+- **Multicolinéarité** : VIF, tous inférieurs à 6 dans le modèle final.
+- **Spécification** : RESET de Ramsey, linktest, Harvey-Collier (aucun rejet).
+- **Hétéroscédasticité** : Breusch-Pagan, White, Glejser (rejet), d'où les erreurs-types robustes HC1 :
 
-$$\theta^{(k+1)} = \theta^{(k)} - \frac{\ell'\big(\theta^{(k)}\big)}{\ell''\big(\theta^{(k)}\big)}$$
+$$\widehat{V}_{\text{HC1}}(\hat\beta) = \frac{n}{n-k}\,(X^\top X)^{-1}\Big(\sum_{i=1}^{n} \hat\varepsilon_i^{\,2}\, x_i x_i^\top\Big)(X^\top X)^{-1}$$
 
-| Score brut $s$ | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|
-| $\hat{\theta}$ estimé | −2,275 | −1,337 | −0,648 | −0,027 | 0,603 | 1,321 | 2,312 |
+- **Normalité** : Shapiro-Wilk, Jarque-Bera, Kolmogorov-Smirnov, Anderson-Darling.
+- **Stabilité** : CUSUM, puis **tests de Chow** selon le niveau de développement. Pour 2 groupes ($D_i = 1$ si IDH élevé ou très élevé), avec variables centrées $\tilde{x}_{ik}$ :
 
-**2. Score de Consommation Alimentaire.** Pour chaque ménage $i$, $f_g$ est le nombre de jours (de 0 à 7) où le groupe d'aliments $g$ a été consommé :
+$$\text{IDH}_i = \alpha + \delta\, D_i + \sum_{k=1}^{5} \beta_k\, \tilde{x}_{ik} + \sum_{k=1}^{5} \gamma_k\, D_i\, \tilde{x}_{ik} + \varepsilon_i$$
 
-$$\text{SCA}_i = 2 f_{\text{céréales}} + 3 f_{\text{légumineuses}} + 4 f_{\text{laitiers}} + 4 f_{\text{viandes}} + f_{\text{légumes}} + f_{\text{fruits}} + 0{,}5 f_{\text{sucres}} + 0{,}5 f_{\text{graisses}}$$
-
-Seuils : consommation pauvre si $\text{SCA} < 21$, limite si $21 \le \text{SCA} \le 35$, acceptable si $\text{SCA} > 35$.
-
-**3. Analyse pondérée** (`svy`) selon le sexe, le milieu, le statut matrimonial, l'instruction du chef de ménage et la région, puis croisement FIES × SCA.
+- **Observations influentes** : levier, distance de Cook, résidus studentisés.
 
 ## Principaux résultats
 
-- **29,7 %** des ménages en insécurité alimentaire modérée ou grave, très proche du chiffre officiel de l'ANSD (29,9 %).
-- Le milieu rural est nettement plus touché (score FIES moyen 3,00 contre 1,99 en ville) ; Tambacounda et Kolda sont les régions les plus exposées.
-- Les deux outils ne réagissent pas aux mêmes facteurs : le FIES dépend fortement de l'instruction du chef de ménage, le SCA du sexe.
-- 88,9 % des ménages en insécurité grave selon le FIES ont pourtant un SCA « acceptable » : les deux indicateurs sont complémentaires.
+- Le PIB par habitant est le déterminant le plus fort ; la mortalité infantile est le principal facteur négatif.
+- Le test de Chow rejette la stabilité des coefficients ($F = 8{,}27$). Dans le modèle à interactions, seul $\delta$ est significatif ($+0{,}056$ point d'IDH) : l'écart entre groupes de pays est un **écart de niveau**, pas de pentes différentes.
+- **Prédiction hors échantillon** : pour le Venezuela, absent de la base, l'IDH prédit est 0,719 contre 0,709 publié par le PNUD (écart de 0,010).
 
 ## Contenu du dépôt
 
 ```
-code/fies_rasch_sca.do      programme Stata complet (FIES, Rasch, SCA, analyses pondérées)
-rapport/                    rapport final (PDF)
+code/traitement_IDH.R               analyse complète, sauvegarde du modèle final (.rds)
+code/rapport_IDH.Rmd                rapport R Markdown reproductible (Word / HTML / PDF)
+code/prediction_IDH.R               fonctions de prédiction et métriques RMSE, MAE, MAPE
+code/prediction_hors_echantillon.R  prédictions pour 3 pays hors échantillon
+code/BASE_IDH_2023.xlsx             données
+rapport/                            rapport final (PDF)
 ```
 
-## Données
+## Reproduire
 
-Les fichiers de l'EHCVM ne sont **pas** inclus : ils sont diffusés par l'ANSD et la Banque mondiale sous conditions d'utilisation. On peut les demander sur le catalogue de microdonnées de la Banque mondiale (EHCVM 2021-2022, Sénégal). Il suffit ensuite de modifier la ligne `cd` au début du programme.
+Ouvrir R dans le dossier `code/`, puis :
 
-## Outils
-
-Stata (`svy`, `recode`, `collapse`, `merge`, boucles `forvalues`).
+```r
+install.packages(c("readxl","dplyr","tidyr","purrr","ggplot2","car","lmtest","nortest",
+                   "tseries","strucchange","sandwich","broom","knitr","corrplot","flextable","officer"))
+source("traitement_IDH.R")          # crée modele_IDH_final.rds
+rmarkdown::render("rapport_IDH.Rmd")
+```
