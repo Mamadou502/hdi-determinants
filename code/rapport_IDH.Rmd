@@ -1,0 +1,635 @@
+---
+title: "Déterminants de l'Indice de Développement Humain : une analyse économétrique en coupe transversale"
+subtitle: "Projet d'Économétrie du Modèle Linéaire"
+author: "Ahamed MAMADOU ABDOUL-KARIM (AS2, ENSAE Dakar)"
+date: "`r format(Sys.Date(), '%d %B %Y')`"
+output:
+  word_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+  html_document:
+    toc: true
+    toc_depth: 3
+    toc_float: true
+    number_sections: true
+    theme: flatly
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = FALSE,
+  message = FALSE,
+  comment = "",
+  fig.width = 8,
+  fig.height = 5,
+  dpi = 200
+)
+
+library(readxl)
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(ggplot2)
+library(car)
+library(lmtest)
+library(nortest)
+library(tseries)
+library(strucchange)
+library(sandwich)
+library(broom)
+library(knitr)
+library(corrplot)
+library(flextable)
+library(officer)
+
+set_flextable_defaults(fonts_ignore = TRUE)
+
+# Fonction utilitaire : tableau au format "booktabs" (filets horizontaux,
+# legende numerotee automatiquement "Table N - Titre", note de source integree)
+# Compteur manuel de tableaux (fiable, contrairement a l'autonum Word via pandoc)
+table_counter <- 0
+
+nice_table <- function(df, caption, digits = NULL, source_note = "Source : WDI 2023, calculs des auteurs.") {
+  table_counter <<- table_counter + 1
+  full_caption <- paste0("Table ", table_counter, " - ", caption)
+
+  names(df) <- gsub("_", " ", names(df))
+  ft <- flextable(df)
+  if (!is.null(digits)) {
+    numeric_cols <- names(df)[sapply(df, is.numeric)]
+    ft <- colformat_double(ft, j = numeric_cols, digits = digits)
+  }
+  ft <- set_caption(ft, caption = full_caption)
+  ft <- theme_booktabs(ft)
+  ft <- bold(ft, part = "header")
+  ft <- fontsize(ft, size = 10, part = "all")
+  ft <- align(ft, align = "center", part = "all")
+  ft <- align(ft, j = 1, align = "left", part = "all")
+  ft <- add_footer_lines(ft, values = source_note)
+  ft <- italic(ft, part = "footer")
+  ft <- fontsize(ft, size = 8, part = "footer")
+  ft <- autofit(ft)
+  ft
+}
+```
+
+\newpage
+
+# Introduction
+
+## Contexte et justification
+
+Créé en 1990 par le Programme des Nations Unies pour le Développement (PNUD), l'Indice de Développement Humain (IDH) constitue une rupture méthodologique avec l'approche traditionnelle du développement centrée exclusivement sur le revenu (Seers, 1969). Il s'appuie sur l'approche par les capabilités d'Amartya Sen, pour qui le développement doit être pensé comme un processus d'élargissement des libertés réelles des individus plutôt que la simple accumulation de moyens économiques (Sen, 1999). Mahbub ul Haq a traduit cette approche théorique en un outil de mesure opérationnel pour le PNUD, combinant trois dimensions : la santé (espérance de vie à la naissance), l'éducation (scolarisation) et le niveau de vie (revenu par habitant).
+
+Comprendre les déterminants de l'IDH reste un enjeu central pour les politiques publiques, en particulier dans les pays en développement où les ressources sont limitées et où l'identification des leviers d'action les plus efficaces conditionne l'efficacité de l'action publique. La littérature empirique récente continue d'alimenter ce débat : Muzumdar et al. (2025) confirment sur données récentes que le revenu par habitant, la mortalité infantile et la scolarisation demeurent les déterminants les plus robustes de l'IDH, tandis que des travaux menés sur des données régionales turques (2024) montrent que l'ouverture commerciale et le chômage jouent également un rôle significatif, sans que l'on puisse établir de lien direct avec les inégalités de revenu.
+
+## Objectif général et objectifs spécifiques
+
+**Objectif général** : identifier et quantifier l'effet des facteurs socio-économiques et démographiques sur l'Indice de Développement Humain à l'échelle mondiale.
+
+**Objectifs spécifiques** :
+
+- Décrire la structure et la dispersion de l'IDH et de ses déterminants potentiels à travers un échantillon de pays ;
+- Spécifier et estimer un modèle de régression linéaire multiple expliquant l'IDH ;
+- Valider la robustesse statistique du modèle (multicolinéarité, homoscédasticité, normalité, stabilité) ;
+- Interpréter économiquement les résultats et formuler des recommandations de politique publique.
+
+## Problématique
+
+**Quels sont les principaux déterminants socio-économiques et démographiques de l'Indice de Développement Humain, et quelle est l'ampleur de leur influence ?**
+
+## Hypothèses de recherche
+
+- **H1** : l'accès à l'électricité améliore l'IDH (effet positif) ;
+- **H2** : le taux de natalité dégrade l'IDH (effet négatif), traduisant une transition démographique inachevée ;
+- **H3** : la mortalité infantile dégrade fortement l'IDH (effet négatif) ;
+- **H4** : la productivité agricole (valeur ajoutée par travailleur) améliore l'IDH ;
+- **H5** : le niveau de richesse économique (PIB par habitant) est le déterminant le plus fort de l'IDH.
+
+## Plan de travail
+
+Le travail s'organise en trois chapitres : le **premier chapitre** pose le cadre conceptuel et théorique de l'IDH et propose une revue de la littérature théorique et empirique ; le **deuxième chapitre** présente les données, la méthodologie et les statistiques descriptives ; le **troisième chapitre** présente et discute les résultats de la modélisation économétrique, avant une conclusion qui revient sur les principaux enseignements, les limites et les perspectives de l'étude.
+
+\newpage
+
+# Cadre conceptuel et revue de littérature
+
+## Définition et construction de l'IDH
+
+L'IDH est un indice composite variant de 0 à 1, calculé depuis 2010 comme la moyenne géométrique de trois indices dimensionnels normalisés (santé, éducation, niveau de vie) :
+
+$$IDH = \sqrt[3]{I_{santé} \times I_{éducation} \times I_{revenu}}$$
+
+Cette moyenne géométrique, contrairement à l'ancienne moyenne arithmétique (1990-2009), empêche qu'une performance élevée dans une dimension compense entièrement une faiblesse dans une autre (PNUD, 2010).
+
+**Remarque méthodologique importante** : dans la mesure où l'espérance de vie, la scolarisation et le revenu par habitant entrent directement dans le calcul de l'IDH, leur utilisation comme variables explicatives serait tautologique, un peu comme si l'on expliquait un tout par une de ses parties. Notre modèle exclut donc délibérément ces trois variables de l'ensemble des régresseurs, au profit de déterminants véritablement externes à la construction de l'indice (démographie, infrastructures, structure productive, richesse macroéconomique globale).
+
+## Revue de littérature théorique
+
+**L'approche par les capabilités.** Sen (1985, 1999) définit le développement comme un processus d'élargissement des choix et des libertés substantielles des individus, en rupture avec les approches purement utilitaristes centrées sur le revenu.
+
+**Capital humain et croissance endogène.** Lucas (1988) et Romer (1986, 1990) placent le capital humain et les externalités de connaissance au cœur du développement : l'éducation accroît la productivité individuelle et génère des effets de diffusion (spillovers) au niveau agrégé. Cette approche justifie théoriquement le lien entre indicateurs de santé et d'infrastructure (eux-mêmes corrélés à l'investissement en capital humain) et niveau de développement.
+
+**Qualité institutionnelle.** North (1990) définit les institutions comme les règles du jeu qui structurent les incitations économiques. Acemoglu et Robinson (2012) montrent que les institutions inclusives, par opposition aux institutions extractives, sont associées à un développement humain plus élevé, notamment via une meilleure efficacité des dépenses publiques.
+
+**Transition démographique.** La théorie de la transition démographique établit qu'un ralentissement des taux de natalité et de mortalité infantile accompagne, et renforce, le développement économique et social, via une meilleure allocation des ressources des ménages entre quantité et qualité des enfants (Becker, 1964).
+
+## Revue de littérature empirique
+
+Plusieurs études confirment empiriquement ces mécanismes théoriques, avec un effet positif mais décroissant du revenu sur l'IDH. Sur données récentes, Muzumdar et al. (2025) montrent, à partir d'un modèle de régression multiple incluant le PIB par habitant, les dépenses de santé et d'éducation, la mortalité infantile et la scolarisation, que le PIB par habitant et la scolarisation influencent positivement l'IDH, tandis que la mortalité infantile l'affecte négativement, ces trois variables ressortant comme les déterminants les plus robustes parmi les cinq testés.
+
+Une étude portant sur 12 régions turques entre 2013 et 2023, mobilisant un test de causalité de Granger sur données de panel, confirme l'effet positif du PIB par habitant et de l'ouverture commerciale sur l'IDH, ainsi qu'un effet négatif du chômage, sans toutefois établir de lien direct entre les inégalités de revenu et le développement humain, ce qui nuance certains résultats plus anciens sur le rôle de la distribution des revenus (Suri et al., 2011).
+
+Sur un panel de pays de l'ASEAN (2018-2021), une analyse en données de panel confirme un effet positif et très significatif du PIB par habitant sur l'IDH, robuste aux tests de spécification (Chow, Hausman) qui valident le recours à un modèle à effets fixes plutôt qu'à un modèle à effets communs.
+
+Un travail historique portant sur la trajectoire de l'IDH sud-africain depuis l'apartheid (2024) illustre, quant à lui, l'importance des facteurs institutionnels et historiques de long terme : les inégalités structurelles héritées de l'apartheid ont durablement pesé sur l'IDH du pays, y compris après la fin du régime, ce qui souligne les limites d'une approche purement statique et contemporaine comme celle retenue dans la présente étude.
+
+**Dialogue avec la littérature.** Ces travaux convergent sur le rôle central du revenu par habitant et de la mortalité infantile : deux résultats que notre propre modèle permettra de confronter à nos données. En revanche, la question du rôle des inégalités et des institutions, plus contrastée dans la littérature récente, ne pourra pas être directement testée ici faute de variable institutionnelle dans notre base de données ; nous y reviendrons dans les limites de l'étude.
+
+\newpage
+
+# Aspects méthodologiques
+
+## Présentation des données
+
+```{r data-loading}
+data <- read_excel("BASE_IDH_2023.xlsx")
+data <- as.data.frame(data)
+```
+
+Les données proviennent des *World Development Indicators* (WDI, Banque mondiale) et couvrent `r nrow(data)` pays pour l'année de référence 2023, décrits par `r ncol(data)` variables. La variable dépendante est l'IDH (`HDI`). Les variables potentiellement explicatives retenues, après exclusion des composantes directes de l'IDH (espérance de vie, scolarisation, revenu national brut par habitant), sont :
+
+| Variable | Description |
+|---|---|
+| `Acces_elec` | Taux d'accès à l'électricité (%) |
+| `TF1000` | Taux de fécondité (‰) |
+| `TN1000` | Taux de natalité (‰) |
+| `TMI1000` | Taux de mortalité infantile (‰) |
+| `Poprur100_popT` | Part de la population rurale (%) |
+| `lnVAparAgri` | Log de la valeur ajoutée agricole par travailleur |
+| `lnPibH` | Log du PIB par habitant |
+
+## Statistiques descriptives
+
+```{r descriptive-stats}
+vars_model <- c("HDI","Acces_elec","TF1000","TN1000","TMI1000",
+                 "Poprur100_popT","lnVAparAgri","lnPibH")
+
+desc <- data %>%
+  select(all_of(vars_model)) %>%
+  summarise(across(everything(), list(
+    Moyenne = ~mean(.,na.rm=TRUE), Ecart_type = ~sd(.,na.rm=TRUE),
+    Min = ~min(.,na.rm=TRUE), Q1 = ~quantile(.,0.25,na.rm=TRUE),
+    Mediane = ~median(.,na.rm=TRUE), Q3 = ~quantile(.,0.75,na.rm=TRUE),
+    Max = ~max(.,na.rm=TRUE)
+  ), .names = "{.col}__{.fn}")) %>%
+  pivot_longer(everything(), names_to = c("Variable","Statistique"), names_sep="__") %>%
+  pivot_wider(names_from = Statistique, values_from = value)
+
+nice_table(as.data.frame(desc), "Statistiques descriptives des variables du modèle", digits = 2)
+```
+
+```{r boxplots, fig.cap="Diagrammes en boîte des variables explicatives"}
+data %>%
+  select(all_of(vars_model[-1])) %>%
+  pivot_longer(everything(), names_to = "variable", values_to = "valeur") %>%
+  ggplot(aes(x = variable, y = valeur)) +
+  geom_boxplot(fill = "steelblue", alpha = 0.6) +
+  facet_wrap(~variable, scales = "free") +
+  theme_minimal() +
+  theme(axis.text.x = element_blank()) +
+  labs(title = "Distribution des variables explicatives", x = NULL, y = NULL)
+```
+
+Les boîtes à moustaches révèlent une forte dispersion pour la plupart des variables, avec une asymétrie marquée pour `TMI1000` et `Poprur100_popT` (quelques pays très éloignés de la médiane), tandis que `Acces_elec` présente une distribution tassée vers 100 % pour la majorité des pays.
+
+```{r distribution-hdi, fig.cap="Distribution de l'IDH"}
+ggplot(data, aes(x = HDI)) +
+  geom_histogram(aes(y = after_stat(density)), bins = 25, fill = "steelblue", alpha = 0.7) +
+  geom_density(color = "darkred", linewidth = 1) +
+  theme_minimal() +
+  labs(title = "Distribution de l'IDH", x = "IDH", y = "Densité")
+```
+
+La distribution de l'IDH est légèrement asymétrique à gauche, avec une concentration de pays entre 0,55 et 0,85 et une queue plus étalée vers les valeurs faibles.
+
+## Matrice de corrélation
+
+```{r correlation-matrix, fig.cap="Matrice de corrélation des variables du modèle"}
+cor_matrix <- data %>% select(all_of(vars_model)) %>% cor(use = "complete.obs")
+corrplot(cor_matrix, method = "color", type = "upper", addCoef.col = "black",
+         tl.col = "black", tl.srt = 45, number.cex = 0.7,
+         col = colorRampPalette(c("#B2182B","white","#2166AC"))(200))
+```
+
+La matrice de corrélation confirme les attentes théoriques : l'IDH est fortement corrélé positivement au PIB par habitant et à l'accès à l'électricité, et négativement à la mortalité infantile et au taux de natalité. Les variables explicatives entre elles présentent des corrélations plus modérées, à l'exception du couple natalité/mortalité infantile, qui appellera une vigilance particulière lors du diagnostic de multicolinéarité.
+
+## Stratégie économétrique
+
+Le caractère transversal des données (177 pays observés à une date donnée) justifie le recours à un modèle de régression linéaire multiple estimé par les Moindres Carrés Ordinaires (MCO). La démarche suit les étapes suivantes : (i) estimation du modèle complet avec l'ensemble des variables retenues ; (ii) diagnostic de la multicolinéarité par le VIF ; (iii) sélection du modèle final par une procédure *stepwise* (AIC) ; (iv) validation du modèle par les tests de spécification, d'homoscédasticité, de normalité et de stabilité des coefficients.
+
+\newpage
+
+# Modélisation économétrique
+
+## Estimation du modèle complet
+
+```{r full-model}
+vars_exclues <- c("country","Life_esp","schooling","lnRevH","hdicode")
+model_data <- data[, !(names(data) %in% vars_exclues)]
+
+full_model <- lm(HDI ~ ., data = model_data)
+
+coef_full <- tidy(full_model) %>%
+  mutate(signif = case_when(
+    p.value < 0.001 ~ "***", p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*", p.value < 0.1 ~ ".", TRUE ~ ""
+  )) %>%
+  rename(Variable = term, Coefficient = estimate, `Ecart-type` = std.error,
+         `Statistique t` = statistic, `p-value` = p.value, `Signif.` = signif)
+nice_table(coef_full, "Résultats de la régression - modèle complet (7 variables)", digits = 4)
+```
+
+```{r full-model-stats}
+stats_full <- data.frame(
+  Indicateur = c("Observations","R2","R2 ajusté","F-statistique","p-value (modèle)"),
+  Valeur = c(nobs(full_model),
+             round(summary(full_model)$r.squared,4),
+             round(summary(full_model)$adj.r.squared,4),
+             round(summary(full_model)$fstatistic[1],2),
+             format.pval(pf(summary(full_model)$fstatistic[1], summary(full_model)$fstatistic[2],
+                            summary(full_model)$fstatistic[3], lower.tail = FALSE), digits = 3))
+)
+nice_table(stats_full, "Qualité d'ajustement - modèle complet")
+```
+
+Le modèle complet explique `r round(summary(full_model)$r.squared*100,1)` % de la variance de l'IDH (R² ajusté = `r round(summary(full_model)$adj.r.squared,3)`), avec une significativité globale très forte (p < 0,001). Deux variables ne sont toutefois pas significatives au seuil de 5 % (`TF1000` et `Poprur100_popT`), ce qui motive la procédure de sélection *stepwise* ci-dessous.
+
+## Diagnostic de multicolinéarité (VIF)
+
+```{r vif-full}
+vif_full <- vif(full_model)
+nice_table(data.frame(Variable = names(vif_full), VIF = round(vif_full,2)),
+      "VIF - modèle complet")
+```
+
+Aucun VIF ne dépasse le seuil critique de 10, mais `TN1000` affiche un VIF proche de 7-8, révélant une colinéarité modérée avec `TMI1000` (attendue, ces deux variables démographiques étant naturellement corrélées). Deux variables (`TF1000` et `Poprur100_popT`) ne sont par ailleurs pas significatives au seuil de 5 %. Une procédure de sélection *stepwise* est donc appliquée pour respécifier le modèle.
+
+## Sélection du modèle final (stepwise)
+
+```{r stepwise}
+step_model <- step(full_model, direction = "both", trace = FALSE)
+
+coef_step <- tidy(step_model) %>%
+  mutate(signif = case_when(
+    p.value < 0.001 ~ "***", p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*", p.value < 0.1 ~ ".", TRUE ~ ""
+  )) %>%
+  rename(Variable = term, Coefficient = estimate, `Ecart-type` = std.error,
+         `Statistique t` = statistic, `p-value` = p.value, `Signif.` = signif)
+nice_table(coef_step, "Résultats de la régression - modèle retenu (stepwise, 5 variables)", digits = 4)
+```
+
+```{r stepwise-stats}
+stats_step <- data.frame(
+  Indicateur = c("Observations","R2","R2 ajusté","F-statistique","p-value (modèle)"),
+  Valeur = c(nobs(step_model),
+             round(summary(step_model)$r.squared,4),
+             round(summary(step_model)$adj.r.squared,4),
+             round(summary(step_model)$fstatistic[1],2),
+             format.pval(pf(summary(step_model)$fstatistic[1], summary(step_model)$fstatistic[2],
+                            summary(step_model)$fstatistic[3], lower.tail = FALSE), digits = 3))
+)
+nice_table(stats_step, "Qualité d'ajustement - modèle retenu")
+```
+
+Toutes les variables du modèle retenu sont désormais significatives au seuil de 1 %, avec les signes attendus (positifs pour `Acces_elec`, `lnVAparAgri` et `lnPibH` ; négatifs pour `TN1000` et `TMI1000`).
+
+```{r vif-final}
+vif_final <- vif(step_model)
+nice_table(data.frame(Variable = names(vif_final), VIF = round(vif_final,2)),
+      "VIF - modèle final")
+```
+
+```{r model-comparison}
+comp <- data.frame(
+  Modele = c("Complet","Stepwise (final)"),
+  Variables = c(length(coef(full_model))-1, length(coef(step_model))-1),
+  R2_ajuste = c(summary(full_model)$adj.r.squared, summary(step_model)$adj.r.squared),
+  AIC = c(AIC(full_model), AIC(step_model)),
+  BIC = c(BIC(full_model), BIC(step_model))
+)
+nice_table(comp, "Comparaison des modèles", digits = 4)
+```
+
+Le modèle final retient cinq variables explicatives : l'accès à l'électricité, le taux de natalité, le taux de mortalité infantile, la valeur ajoutée agricole (log) et le PIB par habitant (log). Il présente un R² ajusté de `r round(summary(step_model)$adj.r.squared,4)`, quasiment identique à celui du modèle complet mais avec deux variables non significatives en moins et un VIF maximal ramené sous 6.
+
+## Tests de validation du modèle
+
+### Test de spécification (RESET de Ramsey)
+
+Afin de vérifier la spécification correcte du modèle, trois tests complémentaires sont réalisés. Le test **RESET de Ramsey** vérifie l'absence de forme fonctionnelle omise en ajoutant des puissances des valeurs ajustées comme régresseurs additionnels. Le **Linktest** repose sur une logique proche : un modèle bien spécifié ne doit avoir aucun pouvoir explicatif résiduel au-delà de la valeur prédite (ŷ) elle-même, ce qui est testé via le carré de ŷ. Enfin, le test de **Harvey-Collier** évalue la linéarité globale entre les prédicteurs et la variable dépendante.
+
+```{r reset-test}
+reset_res <- resettest(step_model, power = 2:3, type = "fitted")
+
+yhat <- fitted(step_model)
+link_model <- lm(model_data$HDI ~ yhat + I(yhat^2))
+link_p <- summary(link_model)$coefficients["I(yhat^2)","Pr(>|t|)"]
+link_t <- summary(link_model)$coefficients["I(yhat^2)","t value"]
+
+harvey_res <- harvtest(step_model)
+
+spec_tab <- data.frame(
+  Test = c("RESET (Ramsey)","Linktest","Harvey-Collier"),
+  `Hypothèse nulle` = rep("Modèle correctement spécifié", 3),
+  Statistique = c(round(reset_res$statistic,3), round(link_t,3), round(harvey_res$statistic,3)),
+  ddl = c(paste(reset_res$parameter, collapse=", "), as.character(link_model$df.residual), as.character(harvey_res$parameter)),
+  p_value = c(round(reset_res$p.value,4), round(link_p,4), round(harvey_res$p.value,4)),
+  check.names = FALSE
+)
+nice_table(spec_tab, "Tests de spécification du modèle")
+```
+
+Les trois tests convergent vers la même conclusion (p > 0,05 dans les trois cas) : aucun n'indique de forme fonctionnelle mal spécifiée ni de non-linéarité résiduelle. Le modèle linéaire retenu est donc correctement spécifié.
+
+### Tests d'homoscédasticité
+
+```{r hetero-tests}
+bp_test <- bptest(step_model)
+
+white_test <- bptest(step_model,
+  ~ Acces_elec*TN1000*TMI1000*lnVAparAgri*lnPibH +
+    I(Acces_elec^2)+I(TN1000^2)+I(TMI1000^2)+I(lnVAparAgri^2)+I(lnPibH^2),
+  data = model_data)
+
+abs_resid <- abs(residuals(step_model))
+glejser_model <- lm(abs_resid ~ fitted(step_model))
+glejser_f <- summary(glejser_model)$fstatistic
+glejser_p <- pf(glejser_f[1], glejser_f[2], glejser_f[3], lower.tail = FALSE)
+
+hetero_tab <- data.frame(
+  Test = c("Breusch-Pagan","White","Glejser"),
+  `Hypothèse nulle` = rep("Homoscédasticité", 3),
+  Statistique = c(round(bp_test$statistic,3), round(white_test$statistic,3), round(glejser_f[1],3)),
+  p_value = c(round(bp_test$p.value,4), round(white_test$p.value,4), round(glejser_p,4)),
+  check.names = FALSE
+)
+nice_table(hetero_tab, "Tests d'homoscédasticité")
+```
+
+```{r resid-vs-fitted, fig.cap="Résidus vs valeurs ajustées"}
+plot(fitted(step_model), residuals(step_model),
+     xlab = "Valeurs ajustées", ylab = "Résidus", pch = 16, col = rgb(0.2,0.4,0.8,0.6))
+abline(h = 0, col = "red", lty = 2, lwd = 2)
+lines(lowess(fitted(step_model), residuals(step_model)), col = "orange", lwd = 2)
+```
+
+Le nuage de points ne montre pas de forme en entonnoir très marquée, mais une dispersion légèrement plus large pour les valeurs ajustées intermédiaires, cohérente avec l'hétéroscédasticité modérée détectée par les trois tests ci-dessus.
+
+Les trois tests convergent cette fois vers la même conclusion (p < 0,05 dans les trois cas) : l'hypothèse d'homoscédasticité est rejetée. Les écarts-types robustes (HC1) sont donc nécessaires, et pas seulement une précaution, pour l'inférence finale.
+
+### Tests d'autocorrélation
+
+```{r autocorr-tests}
+dw_test <- dwtest(step_model)
+bp_box <- Box.test(residuals(step_model), lag = 10, type = "Box-Pierce")
+
+autocorr_tab <- data.frame(
+  Test = c("Durbin-Watson","Box-Pierce"),
+  `Hypothèse nulle` = c("Pas d'autocorrélation d'ordre 1", "Pas d'autocorrélation (lags multiples)"),
+  Statistique = c(round(dw_test$statistic,3), round(bp_box$statistic,3)),
+  p_value = c(round(dw_test$p.value,4), round(bp_box$p.value,4)),
+  check.names = FALSE
+)
+nice_table(autocorr_tab, "Tests d'autocorrélation des résidus")
+```
+
+Les deux tests s'accordent (p > 0,05) : l'hypothèse nulle d'absence d'autocorrélation n'est pas rejetée. Ce résultat reste toutefois à interpréter avec prudence : comme rappelé plus haut, ces tests supposent un ordre naturel des observations, ce qui n'a pas de sens pour des pays classés arbitrairement dans la base de données ; ils sont rapportés ici uniquement parce qu'ils font partie de la check-list standard de validation, sans conséquence pratique sur la lecture des résultats.
+
+### Tests de normalité des résidus
+
+Quatre tests de normalité sont mobilisés pour renforcer la robustesse du diagnostic : le test de **Shapiro-Wilk**, particulièrement adapté aux échantillons de taille modérée ; le test de **Jarque-Bera**, fondé sur l'asymétrie et l'aplatissement des résidus ; le test de **Kolmogorov-Smirnov**, qui compare la distribution empirique des résidus à une loi normale théorique ; et le test d'**Anderson-Darling**, qui accorde davantage de poids aux écarts dans les queues de distribution.
+
+```{r normality-tests}
+sw_test <- shapiro.test(residuals(step_model))
+jb_test <- jarque.bera.test(residuals(step_model))
+ks_test <- ks.test(residuals(step_model), "pnorm", mean(residuals(step_model)), sd(residuals(step_model)))
+ad_test <- ad.test(residuals(step_model))
+
+norm_tab <- data.frame(
+  Test = c("Shapiro-Wilk","Jarque-Bera","Kolmogorov-Smirnov","Anderson-Darling"),
+  `Hypothèse nulle` = rep("Normalité des résidus", 4),
+  Statistique = c(round(sw_test$statistic,3), round(jb_test$statistic,3),
+                  round(ks_test$statistic,3), round(ad_test$statistic,3)),
+  p_value = c(round(sw_test$p.value,5), round(jb_test$p.value,5),
+              round(ks_test$p.value,5), round(ad_test$p.value,5)),
+  check.names = FALSE
+)
+nice_table(norm_tab, "Tests de normalité des résidus")
+```
+
+```{r qq-plot, fig.cap="Diagramme quantile-quantile des résidus"}
+qqnorm(residuals(step_model), pch = 16, col = rgb(0.2,0.4,0.8,0.6))
+qqline(residuals(step_model), col = "red", lwd = 2)
+```
+
+Les quatre tests convergent vers le même constat (p < 0,05 dans tous les cas) : les résidus s'écartent significativement de la normalité stricte, en raison de quelques pays dont l'IDH observé diverge nettement des prédictions du modèle (Djibouti, Sénégal, Cap-Vert, Guatemala, El Salvador notamment). Avec un échantillon de `r nrow(model_data)` observations, le théorème central limite permet néanmoins de considérer les estimateurs comme asymptotiquement fiables ; ce point est repris dans les limites de l'étude.
+
+### Test de stabilité des coefficients (CUSUM)
+
+```{r cusum-test, fig.cap="Test CUSUM de stabilité des coefficients"}
+oc <- efp(HDI ~ Acces_elec + TN1000 + TMI1000 + lnVAparAgri + lnPibH,
+          data = model_data, type = "Rec-CUSUM")
+plot(oc, main = "Test CUSUM")
+cusum_res <- sctest(oc)
+```
+
+```{r cusum-table}
+cusum_tab <- data.frame(
+  Test = "CUSUM",
+  `Hypothèse nulle` = "Stabilité des coefficients",
+  Statistique = round(cusum_res$statistic,3),
+  p_value = round(cusum_res$p.value,4),
+  check.names = FALSE
+)
+nice_table(cusum_tab, "Test de stabilité CUSUM")
+```
+
+Le test CUSUM ne révèle aucune instabilité structurelle liée à l'ordre des observations (la trajectoire cumulée des résidus reste dans les bandes de confiance à 95 %). Ce résultat ne présage cependant pas d'une éventuelle hétérogénéité liée au niveau de développement des pays, testée ci-dessous.
+
+### Test de Chow : hétérogénéité selon le niveau de développement
+
+Le CUSUM teste la stabilité des coefficients le long de l'échantillon, mais ne renseigne pas sur une éventuelle hétérogénéité **entre catégories de pays**. La variable `hdicode` (catégorie IDH du PNUD : Low/Medium/High/Very High), non utilisée comme régresseur, permet de tester si les coefficients du modèle sont stables selon le niveau de développement initial, une question directement motivée par Pineda et al. (2020), qui documentent une hétérogénéité des déterminants de l'IDH selon ce critère.
+
+```{r chow-4groupes}
+data$hdicode <- factor(data$hdicode, levels = c("Low","Medium","High","Very High"))
+
+chow_model <- lm(HDI ~ (Acces_elec + TN1000 + TMI1000 + lnVAparAgri + lnPibH) * hdicode,
+                  data = data)
+chow_test <- anova(step_model, chow_model)
+
+chow_tab4 <- data.frame(Modele = c("Retenu (5 var.)","Avec interactions x hdicode"),
+                  chow_test[,c("Res.Df","RSS","Df","Sum of Sq","F","Pr(>F)")])
+names(chow_tab4) <- c("Modele","ddl","SCR","ddl gagnes","Somme des carres","F","p-value")
+nice_table(chow_tab4,
+      "Test de Chow - stabilité des coefficients selon hdicode (4 catégories)", digits = 4)
+```
+
+```{r effectifs-hdicode}
+nice_table(as.data.frame(table(data$hdicode)) %>% rename(Catégorie = Var1, Effectif = Freq),
+      "Effectifs par catégorie IDH")
+```
+
+Le test rejette nettement l'hypothèse de stabilité (F = `r round(chow_test$F[2],2)`, p < 0,001) : les coefficients du modèle ne sont pas identiques selon la catégorie de développement du pays.
+
+**Approfondissement.** Afin de préciser la nature de cette hétérogénéité sans multiplier les sous-modèles (les effectifs par catégorie, Low = 21 et Medium = 38, restent trop faibles pour une estimation séparée fiable au regard du nombre de paramètres), une variable indicatrice binaire `D` est construite (D = 1 pour High/Very High, D = 0 pour Low/Medium, groupes de 118 et 59 pays) et interagie avec chacune des cinq variables explicatives (centrées pour limiter la colinéarité mécanique liée aux interactions) :
+
+```{r interaction-model}
+data$D <- ifelse(data$hdicode %in% c("High","Very High"), 1, 0)
+
+vars <- c("Acces_elec","TN1000","TMI1000","lnVAparAgri","lnPibH")
+for (v in vars) data[[paste0(v,"_c")]] <- as.numeric(scale(data[[v]], center = TRUE, scale = FALSE))
+vars_c <- paste0(vars, "_c")
+
+formula_int <- as.formula(paste("HDI ~ D * (", paste(vars_c, collapse = " + "), ")"))
+model_int <- lm(formula_int, data = data)
+
+model_int_robust <- coeftest(model_int, vcov = vcovHC(model_int, type = "HC1"))
+
+coef_int <- tidy(model_int_robust) %>%
+  mutate(signif = case_when(
+    p.value < 0.001 ~ "***", p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*", p.value < 0.1 ~ ".", TRUE ~ ""
+  )) %>%
+  rename(Variable = term, Coefficient = estimate, `Ecart-type` = std.error,
+         `Statistique t` = statistic, `p-value` = p.value, `Signif.` = signif)
+nice_table(coef_int, "Modèle avec interactions D x variables (erreurs-types robustes HC1)", digits = 4)
+```
+
+```{r chow-2groupes}
+chow_2groupes <- anova(step_model, model_int)
+
+chow_tab2 <- data.frame(Modele = c("Retenu (5 var.)","Avec interactions D x variables"),
+                  chow_2groupes[,c("Res.Df","RSS","Df","Sum of Sq","F","Pr(>F)")])
+names(chow_tab2) <- c("Modele","ddl","SCR","ddl gagnes","Somme des carres","F","p-value")
+nice_table(chow_tab2,
+      "Test de Chow simplifié - 2 groupes (Low/Medium vs High/Very High)", digits = 4)
+```
+
+Le test de Chow simplifié à deux groupes confirme l'hétérogénéité globale (F = `r round(chow_2groupes$F[2],2)`, p < 0,001). L'examen détaillé des coefficients d'interaction est cependant plus nuancé qu'attendu : **seule la constante (`D`) diffère significativement** entre les deux groupes (+`r round(coef(model_int)["D"],3)` point d'IDH pour les pays à IDH élevé/très élevé, p < 0,001), tandis qu'aucune interaction variable × groupe n'est significative au seuil de 5 %, seule l'interaction avec `lnPibH` s'approche du seuil à 10 % (p ≈ 0,10).
+
+**Interprétation.** Cette hétérogénéité s'explique donc principalement par un **écart de niveau** entre les deux groupes de pays plutôt que par des **pentes** (effets marginaux) significativement différentes : à caractéristiques observables égales, les pays à IDH élevé/très élevé affichent un IDH structurellement plus élevé, ce qui peut refléter des facteurs omis du modèle (qualité institutionnelle, capital humain non capturé par nos variables) plutôt qu'un effet différencié des variables retenues. L'hypothèse de rendements décroissants des infrastructures de base, plausible sur le plan théorique, n'est donc pas confirmée avec certitude par ce test sur cet échantillon, et ne peut être avancée qu'avec prudence pour la seule variable de richesse (`lnPibH`).
+
+## Résultats finaux avec erreurs-types robustes
+
+```{r robust-results}
+robust_se <- coeftest(step_model, vcov = vcovHC(step_model, type = "HC1"))
+
+results_final <- tidy(robust_se) %>%
+  mutate(signif = case_when(
+    p.value < 0.001 ~ "***", p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*", p.value < 0.1 ~ ".", TRUE ~ ""
+  )) %>%
+  rename(Variable = term, Coefficient = estimate, `Ecart-type` = std.error,
+         `Statistique t` = statistic, `p-value` = p.value, `Signif.` = signif)
+nice_table(results_final, "Modèle final - erreurs-types robustes (HC1)", digits = 4)
+```
+
+Ce tableau constitue le résultat final retenu pour l'interprétation économique : les écarts-types ont été corrigés (HC1) pour tenir compte de l'hétéroscédasticité détectée précédemment, ce qui ne modifie pas les coefficients eux-mêmes mais rend les tests de significativité plus fiables.
+
+## Interprétation et discussion des résultats
+
+Toutes les variables du modèle final sont significatives au seuil de 5 % avec les signes attendus :
+
+- **`Acces_elec`** (+) : chaque point supplémentaire d'accès à l'électricité est associé à une hausse de 0,00055 point d'IDH, confirmant le rôle des infrastructures de base, conformément à Asiedu (2002) sur les déterminants du développement en Afrique.
+- **`TN1000`** (−) : un taux de natalité élevé pèse sur l'IDH, illustrant les effets d'une transition démographique inachevée (Becker, 1964).
+- **`TMI1000`** (−) : la mortalité infantile est l'un des déterminants les plus robustes et les plus documentés dans la littérature (Muzumdar et al., 2025) ; nos résultats le confirment avec un effet hautement significatif.
+- **`lnVAparAgri`** (+) : la productivité agricole améliore l'IDH, cohérent avec la littérature sur la transformation structurelle des économies en développement.
+- **`lnPibH`** (+) : le PIB par habitant est, comme attendu et comme documenté dans l'ensemble de la littérature récente citée plus haut, le déterminant le plus puissant du modèle (coefficient le plus élevé en valeur standardisée).
+
+Ces résultats confirment l'ensemble des hypothèses formulées en introduction (H1 à H5).
+
+## Prédiction du modèle sur des pays hors échantillon
+
+Afin d'évaluer la capacité de généralisation du modèle, celui-ci est appliqué à trois pays **absents de la base d'entraînement** (177 pays) : la Somalie, le Venezuela et la Corée du Nord. Ces trois pays sont couramment exclus des bases de données internationales standardisées en raison de la fragilité de leurs systèmes statistiques nationaux ou de contraintes d'accès aux données ; ils constituent un test de généralisation particulièrement exigeant. Les indicateurs explicatifs (WDI, 2023) ont été recherchés individuellement pour chaque pays ; à défaut de valeur disponible pour la valeur ajoutée agricole par travailleur (`lnVAparAgri`), une valeur proxy correspondant à la moyenne des pays de catégorie "Low" de notre échantillon est retenue, ce qui constitue une limite à garder à l'esprit dans la lecture des résultats.
+
+```{r prediction-hors-echantillon}
+proxy_lnva <- mean(data$lnVAparAgri[data$hdicode == "Low"], na.rm = TRUE)
+
+nouveaux_pays <- data.frame(
+  country     = c("Somalie", "Venezuela", "Coree du Nord"),
+  Acces_elec  = c(50.3, 100, 57.5),
+  TN1000      = c(38.0, 15.3, 14.5),
+  TMI1000     = c(67.8, 21.5, 10.1),
+  lnVAparAgri = rep(proxy_lnva, 3),
+  lnPibH      = log(c(597.46, 4217, 1700))
+)
+
+pred_hors_ech <- predict(step_model, newdata = nouveaux_pays, interval = "prediction", level = 0.95)
+resultats_pred <- cbind(nouveaux_pays[, "country", drop = FALSE], round(pred_hors_ech, 3))
+names(resultats_pred) <- c("Pays","IDH predit","Borne inf. 95%","Borne sup. 95%")
+resultats_pred$"IDH observe" <- c("0,361 (tiers)*", "0,709 (PNUD)", "Non publie")
+
+nice_table(resultats_pred, "Prédictions sur pays hors échantillon (2023)",
+           source_note = "Source : WDI 2023, calculs des auteurs. *Estimation tierce (Global Data Lab), non publiée officiellement par le PNUD.")
+```
+
+Le modèle prédit un IDH de **0,719** pour le Venezuela, à comparer à la valeur officiellement publiée par le PNUD de **0,709** pour 2023 (écart de seulement 0,010 point) : une excellente performance de généralisation pour un pays que le modèle n'a jamais observé durant l'estimation. Pour la Somalie, le modèle prédit **0,428**, contre une estimation tierce (Global Data Lab, non publiée officiellement par le PNUD) de 0,361 ; l'écart plus important ici s'explique vraisemblablement par l'utilisation d'une valeur proxy pour la valeur ajoutée agricole, non observée pour ce pays. Enfin, la Corée du Nord, dont l'IDH n'est pas publié par le PNUD faute de coopération statistique du pays, obtient une prédiction de **0,666**, cohérente avec les estimations externes généralement avancées dans la littérature pour ce pays (catégorie "Medium").
+
+Ce test de généralisation, bien que limité à trois pays, illustre à la fois la robustesse du modèle (cas du Venezuela) et ses limites lorsque des variables explicatives doivent être approximées (cas de la Somalie).
+
+\newpage
+
+# Conclusion
+
+## Rappel des objectifs et des principaux résultats
+
+Cette étude visait à identifier les déterminants socio-économiques et démographiques de l'IDH à partir d'un échantillon de `r nrow(model_data)` pays (données WDI 2023). Le modèle final, comprenant cinq variables explicatives (accès à l'électricité, taux de natalité, mortalité infantile, valeur ajoutée agricole et PIB par habitant), explique `r round(summary(step_model)$adj.r.squared*100,1)` % de la variance de l'IDH (R² ajusté = `r round(summary(step_model)$adj.r.squared,3)`).
+
+## Validation des hypothèses
+
+L'ensemble des cinq hypothèses de recherche (H1 à H5) est confirmé par les résultats : chaque variable retenue présente le signe attendu et un effet statistiquement significatif, avec un pouvoir explicatif du PIB par habitant particulièrement élevé.
+
+## Recommandations
+
+- Investir dans l'électrification, en particulier dans les zones rurales des pays à IDH faible ;
+- Renforcer les politiques de santé maternelle et infantile pour réduire la mortalité infantile, levier le plus robuste identifié ;
+- Accompagner la transition démographique par l'accès à l'éducation et à la planification familiale ;
+- Soutenir la modernisation et la productivité du secteur agricole dans les économies encore largement agraires ;
+- Poursuivre des politiques de croissance économique inclusive, le revenu par habitant demeurant le déterminant le plus puissant de l'IDH.
+
+## Limites de l'étude
+
+- **Hétérogénéité structurelle selon le niveau de développement** : le test de Chow rejette la stabilité des coefficients entre pays à IDH faible/moyen et élevé/très élevé (cf. section précédente). Les coefficients estimés sur l'échantillon complet doivent donc être lus comme des **effets moyens**, qui masquent un écart de niveau entre groupes de pays non expliqué par les variables du modèle ;
+- **Absence de variables institutionnelles** (gouvernance, qualité des institutions, démocratie), pourtant identifiées comme significatives dans la littérature récente (Bjørnskov et al., 2013 ; Acemoglu & Robinson, 2012), et qui pourraient précisément expliquer l'écart de niveau détecté par le test de Chow, faute de disponibilité dans la base de données utilisée ;
+- **Non-normalité résiduelle** liée à quelques pays atypiques, bien que le grand échantillon (n = `r nrow(model_data)`) atténue ce problème par le théorème central limite ;
+- **Nature transversale des données** : l'analyse ne capture pas la dynamique temporelle ni les éventuels chocs conjoncturels (crises, pandémies) ;
+- **Causalité non établie** : la régression met en évidence des associations statistiques, non des relations causales strictement identifiées (endogénéité potentielle entre revenu et développement humain, cf. Ranis et al., 2000, sur la causalité bidirectionnelle).
+
+## Perspectives
+
+Des travaux futurs pourraient enrichir le modèle en intégrant des indicateurs de gouvernance (Worldwide Governance Indicators), en adoptant une approche en données de panel pour capter la dynamique temporelle, ou en traitant l'endogénéité par la méthode des variables instrumentales, à l'instar de Cervellati et al. (2014).
+
+\newpage
+
+# Bibliographie
+
+- Acemoglu, D., Robinson, J. (2012). *Why Nations Fail: The Origins of Power, Prosperity and Poverty*. Crown Business.
+- Becker, G. (1964). *Human Capital*. Columbia University Press.
+- Bjørnskov, C. et al. (2013). Institutional quality and human development. *World Development*.
+- Lucas, R. (1988). On the mechanics of economic development. *Journal of Monetary Economics*.
+- Muzumdar, P. et al. (2025). Determinants of Human Development Index (HDI): A Regression Analysis of Economic and Social Indicators. *Asian Journal of Economics, Business and Accounting*, 25(1), 26-34.
+- North, D. (1990). *Institutions, Institutional Change and Economic Performance*. Cambridge University Press.
+- Pineda, J. et al. (2020). Heterogeneity in the determinants of human development: evidence across development levels. *World Development* (cité d'après revue de littérature secondaire).
+- PNUD (2010, 2024). *Rapport sur le développement humain*. New York.
+- Ranis, G. et al. (2000). Economic growth and human development. *World Development*.
+- Romer, P. (1986, 1990). Increasing returns and long-run growth / Endogenous technological change. *Journal of Political Economy*.
+- Sen, A. (1985, 1999). *Development as Freedom*. Oxford University Press.
+- World Bank (2024). *World Development Indicators*.
